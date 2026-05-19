@@ -1,0 +1,52 @@
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: graylog-mongodb
+    restart: unless-stopped
+    volumes:
+      - mongodb_data:/data/db
+
+  opensearch:
+    image: opensearchproject/opensearch:2.19.1
+    container_name: graylog-opensearch
+    restart: unless-stopped
+    environment:
+      - OPENSEARCH_JAVA_OPTS=-Xms2g -Xmx2g
+      - bootstrap.memory_lock=true
+      - DISABLE_SECURITY_PLUGIN=true
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - opensearch_data:/usr/share/opensearch/data
+      - ./opensearch-config/opensearch.yml:/usr/share/opensearch/config/opensearch.yml:ro
+    ports:
+      - "9200:9200"
+      - "9600:9600"
+  
+  graylog:
+    image: graylog/graylog:7.0
+    container_name: graylog-server
+    restart: unless-stopped
+    depends_on:
+      - mongodb
+      - opensearch
+    environment:
+      GRAYLOG_PASSWORD_SECRET: "sydmD/CeqXIGZq6KBLXzxq7jI9zPEZyT6buPd4Tjeg+RcfGJhN3UxuUH5xUATqsTogNvQ47LScq1BSOBH520e5R7Y2OtYjA6LkLar9eO+32sKcMxLdp/VTRcFpsflg4o"
+      GRAYLOG_ROOT_PASSWORD_SHA2: "8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918"
+      GRAYLOG_HTTP_EXTERNAL_URI: "http://192.168.1.29:9000/"
+      GRAYLOG_MONGODB_URI: "mongodb://mongodb:27017/graylog"
+      GRAYLOG_ELASTICSEARCH_HOSTS: "http://opensearch:9200"
+      GRAYLOG_SERVER_JAVA_OPTS: "-Xms1g -Xmx1g"
+    ports:
+      - "9000:9000"
+      - "12201:12201/tcp"
+      - "12201:12201/udp"
+    volumes:
+      - graylog_data:/usr/share/graylog/data
+
+volumes:
+  mongodb_data:
+  opensearch_data:
+  graylog_data:

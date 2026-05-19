@@ -1,0 +1,167 @@
+zabbix_export:
+  version: '7.0'
+  media_types:
+    - name: 'Graylog GELF webhook'
+      type: WEBHOOK
+      parameters:
+        - name: category
+          value: '{EVENT.TAGS.category}'
+        - name: device_type
+          value: '{EVENT.TAGS.device_type}'
+        - name: event_date
+          value: '{EVENT.DATE}'
+        - name: event_id
+          value: '{EVENT.ID}'
+        - name: event_name
+          value: '{EVENT.NAME}'
+        - name: event_severity
+          value: '{EVENT.SEVERITY}'
+        - name: event_status
+          value: '{EVENT.STATUS}'
+        - name: event_time
+          value: '{EVENT.TIME}'
+        - name: event_type
+          value: '{EVENT.TAGS.event_type}'
+        - name: experiment_id
+          value: manual
+        - name: graylog_url
+          value: 'http://192.168.1.29:12201/gelf'
+        - name: host_ip
+          value: '{HOST.IP}'
+        - name: host_name
+          value: '{HOST.NAME}'
+        - name: item_value
+          value: '{ITEM.LASTVALUE1}'
+        - name: origin
+          value: '{EVENT.TAGS.origin}'
+        - name: service
+          value: '{EVENT.TAGS.service}'
+        - name: trigger_id
+          value: '{TRIGGER.ID}'
+        - name: trigger_name
+          value: '{TRIGGER.NAME}'
+        - name: vendor
+          value: '{EVENT.TAGS.vendor}'
+      script: |
+        var params = JSON.parse(value);
+        
+        function emptyToUnknown(v) {
+            if (v === null || v === undefined || v === '' || v === 'UNKNOWN') {
+                return 'unknown';
+            }
+            return v;
+        }
+        
+        function extractField(text, fieldName) {
+            if (!text) {
+                return null;
+            }
+        
+            var regexp = new RegExp(fieldName + '=([A-Za-z0-9._-]+)');
+            var match = text.match(regexp);
+        
+            if (match && match.length > 1) {
+                return match[1];
+            }
+        
+            return null;
+        }
+        
+        function normalizeStatus(status) {
+            if (!status) {
+                return 'unknown';
+            }
+        
+            if (status === 'PROBLEM') {
+                return 'problem';
+            }
+        
+            if (status === 'RESOLVED' || status === 'OK') {
+                return 'recovery';
+            }
+        
+            return status.toLowerCase();
+        }
+        
+        var severityMap = {
+            'Not classified': 6,
+            'Information': 6,
+            'Warning': 4,
+            'Average': 3,
+            'High': 2,
+            'Disaster': 1
+        };
+        
+        var experimentId = extractField(params.item_value, 'experiment_id') || params.experiment_id || 'manual';
+        var testId = extractField(params.item_value, 'test_id') || 'unknown';
+        
+        var eventCreatedAt = emptyToUnknown(params.event_date) + ' ' + emptyToUnknown(params.event_time);
+        var eventSentAtUnixMs = Date.now();
+        
+        var payload = {
+            version: '1.1',
+            host: emptyToUnknown(params.host_name),
+            short_message: emptyToUnknown(params.event_name),
+            full_message: JSON.stringify(params),
+            level: severityMap[params.event_severity] || 5,
+        
+            _event_id: emptyToUnknown(params.event_id),
+            _event_name: emptyToUnknown(params.event_name),
+            _event_status: normalizeStatus(params.event_status),
+            _event_severity: emptyToUnknown(params.event_severity),
+            _event_created_at: eventCreatedAt,
+            _event_sent_at_unix_ms: eventSentAtUnixMs,
+        
+            _experiment_id: emptyToUnknown(experimentId),
+            _test_id: emptyToUnknown(testId),
+            _item_value: emptyToUnknown(params.item_value),
+        
+            _event_source: 'zabbix',
+            _event_origin: emptyToUnknown(params.origin),
+            _event_category: emptyToUnknown(params.category),
+            _event_type: emptyToUnknown(params.event_type),
+        
+            _host_name: emptyToUnknown(params.host_name),
+            _host_ip: emptyToUnknown(params.host_ip),
+        
+            _trigger_id: emptyToUnknown(params.trigger_id),
+            _trigger_name: emptyToUnknown(params.trigger_name),
+        
+            _service: emptyToUnknown(params.service),
+            _device_type: emptyToUnknown(params.device_type),
+            _vendor: emptyToUnknown(params.vendor)
+        };
+        
+        var req = new HttpRequest();
+        req.addHeader('Content-Type: application/json');
+        
+        var response = req.post(params.graylog_url, JSON.stringify(payload));
+        
+        if (req.getStatus() < 200 || req.getStatus() >= 300) {
+            throw 'Graylog webhook failed. HTTP status: ' + req.getStatus() + ', response: ' + response;
+        }
+        
+        return 'OK';
+      message_templates:
+        - event_source: TRIGGERS
+          operation_mode: PROBLEM
+          subject: 'Problem: {EVENT.NAME}'
+          message: |
+            Problem started at {EVENT.TIME} on {EVENT.DATE}
+            Problem name: {EVENT.NAME}
+            Host: {HOST.NAME}
+            Severity: {EVENT.SEVERITY}
+            Operational data: {EVENT.OPDATA}
+            Original problem ID: {EVENT.ID}
+            {TRIGGER.URL}
+        - event_source: TRIGGERS
+          operation_mode: RECOVERY
+          subject: 'Resolved in {EVENT.DURATION}: {EVENT.NAME}'
+          message: |
+            Problem has been resolved at {EVENT.RECOVERY.TIME} on {EVENT.RECOVERY.DATE}
+            Problem name: {EVENT.NAME}
+            Problem duration: {EVENT.DURATION}
+            Host: {HOST.NAME}
+            Severity: {EVENT.SEVERITY}
+            Original problem ID: {EVENT.ID}
+            {TRIGGER.URL}

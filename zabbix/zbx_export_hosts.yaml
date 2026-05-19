@@ -1,0 +1,141 @@
+zabbix_export:
+  version: '7.0'
+  host_groups:
+    - uuid: f2481361f99448eea617b7b1d4765566
+      name: 'Discovered hosts'
+    - uuid: dc579cd7a1a34222933f24f52a68bcd8
+      name: 'Linux servers'
+    - uuid: 6f6799aa69e844b4b3918f779f2abf08
+      name: 'Zabbix servers'
+  hosts:
+    - host: linux-server
+      name: linux-server
+      templates:
+        - name: 'Linux by Zabbix agent'
+      groups:
+        - name: 'Linux servers'
+      interfaces:
+        - ip: 192.168.1.26
+          interface_ref: if1
+      items:
+        - name: 'Linux test log events'
+          type: ZABBIX_ACTIVE
+          key: 'log[/var/log/zabbix-test/events.log,"ZBX_TEST_EVENT",UTF-8,100,skip]'
+          delay: 1s
+          value_type: LOG
+          trends: '0'
+        - name: 'Linux load test events'
+          type: ZABBIX_ACTIVE
+          key: 'log[/var/log/zabbix-test/load_events.log,"ZBX_LOAD_(PROBLEM|RECOVERY)",UTF-8,100,skip]'
+          delay: 1s
+          value_type: LOG
+          trends: '0'
+          triggers:
+            - expression: 'find(/linux-server/log[/var/log/zabbix-test/load_events.log,"ZBX_LOAD_(PROBLEM|RECOVERY)",UTF-8,100,skip],,"regexp","ZBX_LOAD_PROBLEM")=1'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'find(/linux-server/log[/var/log/zabbix-test/load_events.log,"ZBX_LOAD_(PROBLEM|RECOVERY)",UTF-8,100,skip],,"regexp","ZBX_LOAD_RECOVERY")=1'
+              name: 'Linux load test event detected'
+              priority: WARNING
+              manual_close: 'YES'
+              tags:
+                - tag: category
+                  value: system
+                - tag: device_type
+                  value: server
+                - tag: event_type
+                  value: log_event
+                - tag: origin
+                  value: linux
+                - tag: send_to_graylog
+                  value: 'yes'
+                - tag: service
+                  value: test_log
+                - tag: vendor
+                  value: altlinux
+      inventory_mode: DISABLED
+    - host: vesr
+      name: vesr
+      templates:
+        - name: 'Network Generic Device by SNMP'
+      groups:
+        - name: 'Discovered hosts'
+      interfaces:
+        - type: SNMP
+          ip: 192.168.1.27
+          port: '161'
+          details:
+            community: '{$SNMP_COMMUNITY}'
+          interface_ref: if1
+      items:
+        - name: 'VESR interface traps'
+          type: SNMP_TRAP
+          key: 'snmptrap["IF-MIB::linkDown|IF-MIB::linkUp"]'
+          delay: '0'
+          value_type: LOG
+          trends: '0'
+          interface_ref: if1
+          triggers:
+            - expression: 'find(/vesr/snmptrap["IF-MIB::linkDown|IF-MIB::linkUp"],,"regexp","IF-MIB::linkDown")=1'
+              recovery_mode: RECOVERY_EXPRESSION
+              recovery_expression: 'find(/vesr/snmptrap["IF-MIB::linkDown|IF-MIB::linkUp"],,"regexp","IF-MIB::linkUp")=1'
+              name: 'VESR interface linkDown detected'
+              priority: HIGH
+              tags:
+                - tag: category
+                  value: network
+                - tag: device_type
+                  value: router
+                - tag: event_type
+                  value: interface_state
+                - tag: origin
+                  value: network
+                - tag: send_to_graylog
+                  value: 'yes'
+                - tag: service
+                  value: interface
+                - tag: vendor
+                  value: eltex
+      macros:
+        - macro: '{$SNMP_COMMUNITY}'
+          value: zbxtrap
+      inventory_mode: DISABLED
+    - host: 'Zabbix server'
+      name: 'Zabbix server'
+      templates:
+        - name: 'Linux by Zabbix agent'
+        - name: 'Zabbix server health'
+      groups:
+        - name: 'Zabbix servers'
+      interfaces:
+        - interface_ref: if1
+      items:
+        - name: 'Zabbix server local test log'
+          type: ZABBIX_ACTIVE
+          key: 'log[/var/log/zabbix-test/local_events.log,"ZBX_LOCAL_EVENT",UTF-8,100,skip]'
+          delay: 1s
+          value_type: LOG
+          trends: '0'
+          triggers:
+            - expression: 'find(/Zabbix server/log[/var/log/zabbix-test/local_events.log,"ZBX_LOCAL_EVENT",UTF-8,100,skip],,"regexp","ZBX_LOCAL_EVENT")=1'
+              name: 'Zabbix server local event detected'
+              tags:
+                - tag: category
+                  value: monitoring
+                - tag: device_type
+                  value: server
+                - tag: event_type
+                  value: local_monitoring_event
+                - tag: origin
+                  value: zabbix
+                - tag: send_to_graylog
+                  value: 'yes'
+                - tag: service
+                  value: zabbix_server
+                - tag: vendor
+                  value: zabbix
+      inventory:
+        name: rupasov-zabbix
+        os: 'Linux version 6.12.27-6.12-alt1 (builder@localhost.localdomain) (gcc-13 (GCC) 13.2.1 20240128 (ALT Sisyphus 13.2.1-alt3), GNU ld'
+        location_lat: '56.97612'
+        location_lon: '24.16553'
+      inventory_mode: AUTOMATIC
